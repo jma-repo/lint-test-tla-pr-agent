@@ -34,7 +34,7 @@ PROTECTED = (
     ".claude/",
     ".github/",
     ".sqlfluff",
-    "AGENTS.md",
+    "CLAUDE.md",
     "data/control_totals.csv",
     "pyproject.toml",
     "requirements-dev.txt",

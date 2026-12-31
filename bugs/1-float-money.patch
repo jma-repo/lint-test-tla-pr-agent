@@ -1,0 +1,21 @@
+diff --git a/src/conversion/transform.py b/src/conversion/transform.py
+index 01a53b5..1472af0 100644
+--- a/src/conversion/transform.py
++++ b/src/conversion/transform.py
+@@ -3,7 +3,6 @@
+ import re
+ from dataclasses import dataclass
+ from datetime import datetime
+-from decimal import Decimal
+ 
+ STATUS = {"P": "paid", "O": "open", "V": "void"}
+ AMOUNT = re.compile(r"\$?((?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]{1,2})?)")
+@@ -32,7 +31,7 @@ def parse_amount(raw: str) -> int:
+     match = AMOUNT.fullmatch(text)
+     if match is None:
+         raise RejectedRow(f"bad amount: {raw!r}")
+-    cents = int(Decimal(match.group(1).replace(",", "")) * 100)
++    cents = round(float(match.group(1).replace(",", "")) * 100)
+     return -cents if negative else cents
+ 
+ 
