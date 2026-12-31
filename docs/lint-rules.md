@@ -7,8 +7,8 @@
 **不准用 `float()`。** 二进制小数存不准十进制金额，`int(0.29 * 100)` 是 28。
 
 ```python
-int(float("0.29") * 100)      # 不行：28
-int(Decimal("0.29") * 100)    # 可以：29
+int(float("0.29") * 100)  # 不行：28
+int(Decimal("0.29") * 100)  # 可以：29
 ```
 
 ## CONV002
@@ -16,8 +16,8 @@ int(Decimal("0.29") * 100)    # 可以：29
 **只有 `loader.py` 能写 `invoice` 表。** 防重复的逻辑只在 `commit_batch()` 里。别处直接写，就绕过了它。
 
 ```python
-db.execute("INSERT INTO invoice ...")   # 不行，除非在 loader.py
-loader.commit_batch(db, batch_id)       # 可以
+db.execute("INSERT INTO invoice ...")  # 不行，除非在 loader.py
+loader.commit_batch(db, batch_id)  # 可以
 ```
 
 ## CONV003
@@ -37,8 +37,10 @@ except RejectedRow as error:
 **不准在转换代码里读当前时间。** 同一份数据今天跑和明天跑应该一样，测试也才能模拟“60 秒以后”。
 
 ```python
-now = datetime.now()                  # 不行
-def claim(conn, worker, now): ...     # 可以：由调用方传进来
+now = datetime.now()  # 不行
+
+
+def claim(conn, worker, now): ...  # 可以：由调用方传进来
 ```
 
 ## CONV005
