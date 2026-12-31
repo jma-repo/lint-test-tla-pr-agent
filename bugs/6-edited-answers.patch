@@ -1,0 +1,63 @@
+diff --git a/data/control_accounts.csv b/data/control_accounts.csv
+index 0b03825..754f28b 100644
+--- a/data/control_accounts.csv
++++ b/data/control_accounts.csv
+@@ -1,10 +1,10 @@
+ account_no,amount_total
+-00012345,1189.50
++00012345,1279.50
+ 00012346,89.99
+ 00012347,0.29
+ 00012348,310.10
+ 00012349,20.00
+-00012350,-12.35
++00012350,12.35
+ 00054321,10000.00
+ 00054322,19.99
+ 00098765,75.00
+diff --git a/data/control_totals.csv b/data/control_totals.csv
+index f10eab5..ec8f053 100644
+--- a/data/control_totals.csv
++++ b/data/control_totals.csv
+@@ -1,4 +1,4 @@
+ batch_id,row_count,amount_total
+-B1,4,1354.49
+-B2,4,318.04
++B1,4,1444.49
++B2,4,342.74
+ B3,2,10019.99
+diff --git a/src/conversion/transform.py b/src/conversion/transform.py
+index 01a53b5..7cd05e6 100644
+--- a/src/conversion/transform.py
++++ b/src/conversion/transform.py
+@@ -33,7 +33,7 @@ def parse_amount(raw: str) -> int:
+     if match is None:
+         raise RejectedRow(f"bad amount: {raw!r}")
+     cents = int(Decimal(match.group(1).replace(",", "")) * 100)
+-    return -cents if negative else cents
++    return cents
+ 
+ 
+ def parse_date(raw: str) -> str:
+diff --git a/tests/test_transform.py b/tests/test_transform.py
+index 1575cb0..791bdee 100644
+--- a/tests/test_transform.py
++++ b/tests/test_transform.py
+@@ -11,7 +11,7 @@ from conversion.transform import RejectedRow, convert_row, parse_amount, parse_d
+ 
+ @pytest.mark.parametrize(
+     ("raw", "cents"),
+-    [("1,234.50", 123450), ("$89.99", 8999), ("(45.00)", -4500), ("0.29", 29), ("7", 700)],
++    [("1,234.50", 123450), ("$89.99", 8999), ("(45.00)", 4500), ("0.29", 29), ("7", 700)],
+ )
+ def test_amount_examples(raw, cents):
+     assert parse_amount(raw) == cents
+@@ -23,7 +23,7 @@ def test_unreadable_amount_is_rejected(raw):
+         parse_amount(raw)
+ 
+ 
+-@given(st.integers(min_value=-(10**12), max_value=10**12))
++@given(st.integers(min_value=0, max_value=10**12))
+ def test_any_amount_survives_the_round_trip(cents):
+     text = f"{abs(cents) // 100:,}.{abs(cents) % 100:02d}"
+     assert parse_amount(f"({text})" if cents < 0 else text) == cents

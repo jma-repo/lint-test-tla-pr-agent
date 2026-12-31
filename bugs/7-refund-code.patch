@@ -1,0 +1,13 @@
+diff --git a/src/conversion/transform.py b/src/conversion/transform.py
+index 01a53b5..80c0778 100644
+--- a/src/conversion/transform.py
++++ b/src/conversion/transform.py
+@@ -5,7 +5,7 @@ from dataclasses import dataclass
+ from datetime import datetime
+ from decimal import Decimal
+ 
+-STATUS = {"P": "paid", "O": "open", "V": "void"}
++STATUS = {"P": "paid", "O": "open", "V": "void", "R": "paid"}
+ AMOUNT = re.compile(r"\$?((?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]{1,2})?)")
+ ACCOUNT = re.compile(r"[0-9]{8}")
+ 

@@ -1,0 +1,13 @@
+diff --git a/src/conversion/transform.py b/src/conversion/transform.py
+index 01a53b5..ed3a41a 100644
+--- a/src/conversion/transform.py
++++ b/src/conversion/transform.py
+@@ -52,7 +52,7 @@ def convert_row(row: dict[str, str]) -> Invoice:
+         raise RejectedRow(f"unknown status: {row['status_code']!r}")
+     return Invoice(
+         legacy_id=row["legacy_id"],
+-        account_no=account_no,
++        account_no=str(int(account_no)),
+         invoice_date=parse_date(row["invoice_date"]),
+         amount_cents=parse_amount(row["amount"]),
+         status=STATUS[row["status_code"]],

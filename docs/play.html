@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>坏时机模拟器</title>
+<meta name="claude:search" content="An interactive simulator, in Chinese, of two workers loading the same batch and of an incremental sync with a watermark. The reader picks each next step, tries to make data land twice or go missing, plays the worst schedule, or lets the computer try every order. White page, serif type, blue and red. A hands-on explainer of race conditions, TLA+ and model checking.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:wght@400;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1217);--ink:light-dark(#10131a,#eceef2);--soft:light-dark(#525866,#a9b0bd);--line:light-dark(#c9ced8,#39404d);--blue:light-dark(#0b4f8a,#7db8ec);--red:light-dark(#c1121f,#ff8088);--on:light-dark(#fff,#0f1217)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 Literata,"Songti SC","Noto Serif SC",serif;overflow-x:clip}
+main{max-width:980px;margin:auto;padding:24px max(16px,4vw) 64px}
+h1{font-size:clamp(32px,6vw,46px);line-height:1.1;margin:0 0 8px}h2{font-size:24px;margin:0 0 6px}h3{font-size:17px;margin:20px 0 6px}
+p{margin:0 0 12px;max-width:44em}.soft{color:var(--soft)}
+button{font:inherit;min-height:44px;padding:8px 14px;border:1px solid var(--blue);border-radius:6px;background:none;color:var(--blue);cursor:pointer}
+button:hover:enabled{background:var(--blue);color:var(--on)}button:disabled{border-color:var(--line);color:var(--soft);opacity:.6;cursor:default}
+button[aria-pressed=true],button.main{background:var(--blue);color:var(--on)}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head><body><main>
+<h1>坏时机模拟器</h1>
+<p>你来当调度员，决定下一步轮到谁。目标是把数据弄坏。</p>
+<div class="row" id="tabs"><button id="tab-load">批次加载</button><button id="tab-sync">增量同步</button></div>
+
+<style>
+.stage{border-block:2px solid var(--ink);padding:14px 0;margin:14px 0}
+.actors{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.actor{border:1px solid var(--line);border-radius:6px;padding:12px}
+.actor b{display:block}.actor .row{margin-bottom:0}.actor button{flex:1 1 90px}
+.facts{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:14px}
+.facts div{border-top:1px solid var(--line);padding-top:6px}.facts strong{display:block;font-size:24px;line-height:1.3}
+.facts .bad strong{color:var(--red)}
+.say{min-height:3.4em;margin:14px 0 0;font-weight:600}.say.bad{color:var(--red)}.say.good{color:var(--blue)}
+ol{margin:4px 0;padding-left:1.8em}li.bad{color:var(--red);font-weight:600}
+.result{border-left:0;margin:10px 0;min-height:1.7em}
+</style>
+<section id="load">
+<h2>两个 worker，一个批次</h2>
+<p id="mode-note" class="soft"></p>
+<div class="row" id="modes"></div>
+<div class="stage"><div class="actors" id="workers"></div><div class="facts" id="load-facts"></div><p class="say" id="load-say" aria-live="polite"></p></div>
+<div class="row"><button id="load-undo">撤销</button><button id="load-reset">重来</button><button id="load-worst">放一遍最坏的顺序</button><button id="load-all" class="main">让电脑试所有顺序</button></div>
+<p class="result" id="load-result" aria-live="polite"></p>
+<h3>走过的步骤</h3><ol id="load-log"></ol>
+</section>
+
+<section id="sync" hidden>
+<h2>两笔改动，一个同步任务</h2>
+<p id="sync-note" class="soft"></p>
+<div class="row" id="syncs"></div>
+<div class="stage"><div class="actors" id="changes"></div><div class="facts" id="sync-facts"></div><div class="row"><button id="tick">时间走一格</button><button id="pull">同步一次</button></div><p class="say" id="sync-say" aria-live="polite"></p></div>
+<div class="row"><button id="sync-undo">撤销</button><button id="sync-reset">重来</button><button id="sync-worst">放一遍最坏的顺序</button><button id="sync-all" class="main">让电脑试所有顺序</button></div>
+<p class="result" id="sync-result" aria-live="polite"></p>
+<h3>走过的步骤</h3><ol id="sync-log"></ol>
+</section>
+
+<h2 style="margin-top:36px">刚才那个按钮做了什么</h2>
+<p>“让电脑试所有顺序”就是 TLC 做的事：从开局出发，把每个能走的下一步都走一遍，每到一个新局面就检查规则。找到坏局面，就把走到那里的最短路线告诉你。</p>
+<p>它检查的是这一页里的模型，不是真正的程序。模型允许什么，它就试什么；你没写进去的倒霉事，它不会替你想到。</p>
+</main>
+<script>
+{
+const $=id=>document.getElementById(id);
+const copy=s=>JSON.parse(JSON.stringify(s));
+
+const Load={
+  modes:{
+    naive:["先写，再标记","写数据和标记完成是两步。试试在两步之间崩溃。"],
+    atomic:["放进一个事务","两步变成一步，不会再做一半。但如果有人卡住了呢？"],
+    guarded:["先确认，再提交","同一个事务里先看批次是否已经完成。试试还能不能弄坏它。"]},
+  start:()=>({status:"pending",copies:0,pc:["idle","idle"],crashes:0,stalls:0}),
+  steps(s,mode){
+    const out=[];
+    s.pc.forEach((pc,w)=>{
+      const add=(name,text,f)=>{const n=copy(s);f(n);out.push({w,name,text:`worker ${w+1} ${text}`,next:n})};
+      if(pc==="idle"&&s.status!=="done"){
+        const held=s.pc.some(p=>p!=="idle");
+        if(s.status==="pending")add("领取","领取批次",n=>{n.status="claimed";n.pc[w]="working"});
+        else if(!held)add("接手","在租约到期后接手批次",n=>{n.pc[w]="working"});
+        else if(s.stalls<1)add("接手",`接手批次，因为 worker ${2-w} 卡住了，租约到期`,n=>{n.pc[w]="working";n.stalls++});
+      }
+      if(pc==="working"&&mode==="naive")add("写入","写入数据，还没标记完成",n=>{n.copies++;n.pc[w]="written"});
+      if(pc==="written")add("标记","标记完成",n=>{n.status="done";n.pc[w]="idle"});
+      if(pc==="working"&&mode==="atomic")add("提交","写入并标记完成",n=>{n.copies++;n.status="done";n.pc[w]="idle"});
+      if(pc==="working"&&mode==="guarded"){
+        const free=s.status==="claimed";
+        add("提交",free?"确认没人做完，写入并标记完成":"发现批次已完成，什么都没写",n=>{if(free){n.copies++;n.status="done"}n.pc[w]="idle"});
+      }
+      if(pc!=="idle"&&s.crashes<1)add("崩溃","崩溃，忘了自己在做什么",n=>{n.crashes++;n.pc[w]="idle"});
+    });
+    return out;
+  },
+  bad:s=>s.copies>1};
+
+const Sync={
+  modes:{
+    naive:["记住最新时间","水位线等于见过的最新时间，下次只读比它更新的。",0],
+    lag1:["往回多读 1 格","每次从水位线往回 1 格开始读。这里的事务最长 1 格，够吗？",1],
+    lag2:["往回多读 2 格","窗口比最长的事务还长。前提是真的没有更长的事务。",2],
+    safe:["等未提交的","水位线停在最老的未提交改动之前。",0]},
+  start:()=>({clock:0,state:["new","new"],stamp:[-1,-1],synced:[false,false],mark:-1}),
+  line:(s,mode)=>s.mark-Sync.modes[mode][2],
+  steps(s,mode){
+    const out=[],add=(w,name,text,f)=>{const n=copy(s);f(n);out.push({w,name,text,next:n})};
+    if(s.clock<4)add("tick","时间走一格",`时间走到 ${s.clock+1}`,n=>n.clock++);
+    s.state.forEach((state,c)=>{
+      if(state==="new")add(c,"写入",`改动 ${c+1} 写入，时间戳 ${s.clock}，还没提交`,n=>{n.state[c]="open";n.stamp[c]=s.clock});
+      if(state==="open"&&s.clock-s.stamp[c]<=1)add(c,"提交",`改动 ${c+1} 提交，别人现在能看见它了`,n=>{n.state[c]="committed"});
+    });
+    const seen=s.stamp.filter((_,c)=>s.state[c]==="committed"),open=s.stamp.filter((_,c)=>s.state[c]==="open");
+    add("pull","同步一次","",n=>{
+      s.state.forEach((state,c)=>{if(state==="committed"&&s.stamp[c]>Sync.line(s,mode))n.synced[c]=true});
+      n.mark=mode==="safe"?Math.min(s.clock,...open)-1:seen.length?Math.max(...seen):s.mark;
+    });
+    const pull=out.at(-1),fresh=[0,1].filter(c=>pull.next.synced[c]&&!s.synced[c]).map(c=>`改动 ${c+1}`);
+    pull.text=`同步：${fresh.length?"搬走"+fresh.join("、"):"没有新数据"}，水位线 ${pull.next.mark}`;
+    return out;
+  },
+  lost:(s,mode)=>[0,1].filter(c=>s.state[c]==="committed"&&!s.synced[c]&&s.stamp[c]<=Sync.line(s,mode)),
+  bad:(s,mode)=>Sync.lost(s,mode).length>0};
+
+function explore(model,mode){
+  const first=model.start(),seen=new Set([JSON.stringify(first)]);
+  let queue=[{s:first,path:[]}];
+  while(queue.length){
+    const later=[];
+    for(const {s,path} of queue)for(const step of model.steps(s,mode)){
+      const key=JSON.stringify(step.next);
+      if(seen.has(key))continue;
+      seen.add(key);
+      const way=[...path,step];
+      if(model.bad(step.next,mode))return{path:way,states:seen.size};
+      later.push({s:step.next,path:way});
+    }
+    queue=later;
+  }
+  return{path:null,states:seen.size};
+}
+
+function game(model,id,mode,draw){
+  const g={mode,history:[],timer:0};
+  g.now=()=>g.history.length?g.history.at(-1).next:model.start();
+  g.stop=()=>{clearInterval(g.timer);g.timer=0};
+  g.go=step=>{g.history.push(step);g.show()};
+  g.reset=()=>{g.stop();g.history=[];$(id+"-result").textContent="";g.show()};
+  g.show=()=>{
+    draw(g);
+    $(id+"-undo").disabled=!g.history.length;
+    $(id+"-log").innerHTML=g.history.map(h=>`<li class="${model.bad(h.next,g.mode)?"bad":""}">${h.text}</li>`).join("")||'<li style="list-style:none;margin-left:-1.8em">还没有开始。</li>';
+  };
+  $(id+"-undo").onclick=()=>{g.stop();g.history.pop();g.show()};
+  $(id+"-reset").onclick=g.reset;
+  $(id+"-worst").onclick=()=>{
+    g.reset();
+    const {path}=explore(model,g.mode);
+    if(!path){$(id+"-result").textContent="没有最坏的顺序可放：所有顺序都试过了，没有一种会出错。";return}
+    let i=0;
+    g.go(path[i++]);
+    g.timer=setInterval(()=>{if(i<path.length)g.go(path[i++]);if(i>=path.length)g.stop()},1100);
+  };
+  $(id+"-all").onclick=()=>{
+    const r=explore(model,g.mode);
+    $(id+"-result").textContent=r.path?`查到第 ${r.states} 个局面时发现问题，最短只要 ${r.path.length} 步。点“放一遍最坏的顺序”看看。`:`一共 ${r.states} 个局面，全部检查过，没有一个出错。`;
+  };
+  return g;
+}
+
+function modeButtons(box,model,g,show){
+  $(box).innerHTML=Object.entries(model.modes).map(([k,[name]])=>`<button data-mode="${k}">${name}</button>`).join("");
+  $(box).onclick=e=>{const b=e.target.closest("button");if(b){g.mode=b.dataset.mode;g.reset()}};
+}
+const press=(box,mode)=>$(box).querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.mode===mode));
+const actor=(title,line,steps)=>`<div class="actor"><b>${title}</b><span class="soft">${line}</span><div class="row">${steps.map(s=>`<button data-w="${s.w}" data-name="${s.name}">${s.name}</button>`).join("")||'<button disabled>无事可做</button>'}</div></div>`;
+const fact=(name,value,bad)=>`<div class="${bad?"bad":""}">${name}<strong>${value}</strong></div>`;
+const say=(id,text,kind)=>{$(id).textContent=text;$(id).className="say "+kind};
+const act=(box,model,g)=>$(box).onclick=e=>{const b=e.target.closest("button");if(!b||b.disabled)return;g.stop();const s=model.steps(g.now(),g.mode).find(x=>String(x.w)===b.dataset.w&&x.name===b.dataset.name);if(s)g.go(s)};
+
+const load=game(Load,"load","naive",g=>{
+  const s=g.now(),steps=Load.steps(s,g.mode),doing={idle:"空闲",working:"以为批次归自己",written:"写完了，还没标记"};
+  press("modes",g.mode);$("mode-note").textContent=Load.modes[g.mode][1];
+  $("workers").innerHTML=s.pc.map((pc,w)=>actor(`worker ${w+1}`,doing[pc],steps.filter(x=>x.w===w))).join("");
+  $("load-facts").innerHTML=fact("批次状态",{pending:"等待",claimed:"处理中",done:"完成"}[s.status])+fact("数据写入次数",s.copies,s.copies>1)+fact("还能发生的意外",`崩溃 ${1-s.crashes}，卡住 ${1-s.stalls}`);
+  if(Load.bad(s))say("load-say","数据重复了：同一批账单写了两次。","bad");
+  else if(!steps.length)say("load-say","全部完成，数据正好写入一次。换个顺序再试试。","good");
+  else say("load-say",g.history.length?g.history.at(-1).text+"。":"点一个按钮，走第一步。","");
+});
+const sync=game(Sync,"sync","naive",g=>{
+  const s=g.now(),steps=Sync.steps(s,g.mode),lost=Sync.lost(s,g.mode);
+  press("syncs",g.mode);$("sync-note").textContent=Sync.modes[g.mode][1];
+  const line=c=>s.state[c]==="new"?"还没写入":`时间戳 ${s.stamp[c]}，${s.state[c]==="open"?(s.clock-s.stamp[c]>1?"超过 1 格，已作废":"未提交"):lost.includes(c)?"漏掉了":s.synced[c]?"已搬走":"已提交"}`;
+  $("changes").innerHTML=[0,1].map(c=>actor(`改动 ${c+1}`,line(c),steps.filter(x=>x.w===c))).join("");
+  $("sync-facts").innerHTML=fact("现在时间",s.clock)+fact("水位线",s.mark<0?"还没有":s.mark)+fact("下次只读时间戳大于",Math.max(-1,Sync.line(s,g.mode))<0?"全部都读":Sync.line(s,g.mode));
+  $("tick").disabled=s.clock>=4;
+  if(lost.length)say("sync-say",`改动 ${lost.map(c=>c+1).join("、")} 永远漏掉了：它已经提交，但时间戳在读取线以下，以后不会再读。`,"bad");
+  else say("sync-say",g.history.length?g.history.at(-1).text+"。":"点一个按钮，走第一步。",s.synced.every(Boolean)?"good":"");
+});
+modeButtons("modes",Load,load);modeButtons("syncs",Sync,sync);
+act("workers",Load,load);act("changes",Sync,sync);
+for(const id of ["tick","pull"])$(id).onclick=()=>{sync.stop();sync.go(Sync.steps(sync.now(),sync.mode).find(x=>x.w===id))};
+const view=()=>{const v=location.hash==="#view-sync"?"sync":"load";for(const x of ["load","sync"]){$(x).hidden=x!==v;$("tab-"+x).setAttribute("aria-pressed",x===v)}};
+for(const x of ["load","sync"])$("tab-"+x).onclick=()=>{location.hash="view-"+x;view()};
+addEventListener("hashchange",view);view();load.show();sync.show();
+self.simulator={Load,Sync,explore};
+}
+</script></body></html>

@@ -1,0 +1,13 @@
+diff --git a/src/conversion/transform.py b/src/conversion/transform.py
+index 01a53b5..7cd05e6 100644
+--- a/src/conversion/transform.py
++++ b/src/conversion/transform.py
+@@ -33,7 +33,7 @@ def parse_amount(raw: str) -> int:
+     if match is None:
+         raise RejectedRow(f"bad amount: {raw!r}")
+     cents = int(Decimal(match.group(1).replace(",", "")) * 100)
+-    return -cents if negative else cents
++    return cents
+ 
+ 
+ def parse_date(raw: str) -> str:

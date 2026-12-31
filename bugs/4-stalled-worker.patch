@@ -1,0 +1,13 @@
+diff --git a/src/conversion/loader.py b/src/conversion/loader.py
+index e0b44ad..2818bc0 100644
+--- a/src/conversion/loader.py
++++ b/src/conversion/loader.py
+@@ -81,7 +81,7 @@ def commit_batch(conn: sqlite3.Connection, batch_id: str) -> bool:
+     conn.execute("BEGIN IMMEDIATE")
+     try:
+         won = conn.execute(
+-            "UPDATE batch_control SET state = 'done' WHERE batch_id = ? AND state = 'claimed'",
++            "UPDATE batch_control SET state = 'done' WHERE batch_id = ?",
+             (batch_id,),
+         ).rowcount
+         if won:

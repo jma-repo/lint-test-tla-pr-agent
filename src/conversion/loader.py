@@ -38,8 +38,14 @@ def write_rows(conn: sqlite3.Connection, batch_id: str) -> None:
             invoice = convert_row(row)
         except RejectedRow as error:
             conn.execute(
-                "INSERT INTO rejected_invoice VALUES (?, ?, ?, ?)",
-                (batch_id, row["legacy_id"], str(error), readable_amount(row["amount"])),
+                "INSERT INTO rejected_invoice VALUES (?, ?, ?, ?, ?)",
+                (
+                    batch_id,
+                    row["legacy_id"],
+                    row["account_no"],
+                    str(error),
+                    readable_amount(row["amount"]),
+                ),
             )
             continue
         conn.execute(

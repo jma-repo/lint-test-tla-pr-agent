@@ -1,0 +1,17 @@
+diff --git a/src/conversion/sync.py b/src/conversion/sync.py
+index f5a3de7..0e8437f 100644
+--- a/src/conversion/sync.py
++++ b/src/conversion/sync.py
+@@ -34,11 +34,7 @@ def pull(conn: sqlite3.Connection, now: int) -> None:
+     """
+     conn.execute("BEGIN IMMEDIATE")
+     copy_changes(conn, above=watermark(conn))
+-    oldest_open = conn.execute(
+-        "SELECT MIN(updated_at) FROM source_change WHERE is_committed = 0"
+-    ).fetchone()[0]
+-    limit = now if oldest_open is None else min(now, oldest_open)
+-    conn.execute("UPDATE sync_state SET watermark = ?", (limit - 1,))
++    conn.execute("UPDATE sync_state SET watermark = ?", (now - 1,))
+     conn.execute("COMMIT")
+ 
+ 

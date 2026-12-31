@@ -2,10 +2,10 @@
 
 import csv
 import sqlite3
+from decimal import Decimal
 from pathlib import Path
 
 from conversion.loader import claim, commit_batch
-from conversion.transform import parse_amount
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -16,8 +16,13 @@ def connect(path: str = ":memory:") -> sqlite3.Connection:
     return conn
 
 
-def stage(conn: sqlite3.Connection, rows: list[dict[str, str]], totals: list[dict[str, str]]):
-    """Create the tables and copy the legacy rows in untouched."""
+def stage(
+    conn: sqlite3.Connection,
+    rows: list[dict[str, str]],
+    totals: list[dict[str, str]],
+    accounts: list[dict[str, str]],
+) -> None:
+    """Create the tables, copy the legacy rows in untouched, and store the legacy totals."""
     conn.executescript((ROOT / "sql/schema.sql").read_text(encoding="utf-8"))
     conn.executemany(
         """
@@ -29,12 +34,22 @@ def stage(conn: sqlite3.Connection, rows: list[dict[str, str]], totals: list[dic
     for total in totals:
         conn.execute(
             "INSERT INTO control_total VALUES (?, ?, ?)",
-            (total["batch_id"], int(total["row_count"]), parse_amount(total["amount_total"])),
+            (total["batch_id"], int(total["row_count"]), control_cents(total["amount_total"])),
         )
         conn.execute(
             "INSERT INTO batch_control (batch_id, state) VALUES (?, 'pending')",
             (total["batch_id"],),
         )
+    for account in accounts:
+        conn.execute(
+            "INSERT INTO control_account VALUES (?, ?)",
+            (account["account_no"], control_cents(account["amount_total"])),
+        )
+
+
+def control_cents(plain: str) -> int:
+    """'-12.35' -> -1235. Not parse_amount: a check must not share code with what it checks."""
+    return int(Decimal(plain) * 100)
 
 
 def read_csv(path: Path) -> list[dict[str, str]]:
@@ -56,12 +71,21 @@ def reconcile(conn: sqlite3.Connection) -> tuple[list[dict], list[str]]:
         if batch["actual_cents"] != batch["expected_cents"]:
             gap = batch["actual_cents"] - batch["expected_cents"]
             problems.append(f"{name}: amount is off by {gap} cents")
+    by_account = (ROOT / "sql/reconcile_accounts.sql").read_text(encoding="utf-8")
+    for account in conn.execute(by_account):
+        gap = account["actual_cents"] - account["expected_cents"]
+        problems.append(f"account {account['account_no']}: amount is off by {gap} cents")
     return batches, problems
 
 
 def run(conn: sqlite3.Connection) -> tuple[list[dict], list[str]]:
     data = ROOT / "data"
-    stage(conn, read_csv(data / "legacy_invoices.csv"), read_csv(data / "control_totals.csv"))
+    stage(
+        conn,
+        read_csv(data / "legacy_invoices.csv"),
+        read_csv(data / "control_totals.csv"),
+        read_csv(data / "control_accounts.csv"),
+    )
     while (batch_id := claim(conn, "worker-1", now=0)) is not None:
         commit_batch(conn, batch_id)
     return reconcile(conn)
