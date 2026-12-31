@@ -1,6 +1,6 @@
 # 第 3 课：TLA+，穷举所有坏时机
 
-前两层查的是“输入”。这一课查的是“时机”：程序在最倒霉的一刻崩溃、卡住、重试，结果还对吗？
+前两课查的是“输入”。这一课查的是“时机”：程序在最倒霉的一刻崩溃、卡住、重试，结果还对吗？
 
 ## 场景
 
@@ -8,29 +8,47 @@
 
 怎样算完成？有三种写法：
 
-| 模式 | 写法 | 安全吗？ |
+| 模式 | 写法 | 你猜安全吗？ |
 |---|---|---|
 | `naive` | 先写数据，再标记完成，分两步 | |
 | `atomic` | 两步放进同一个事务 | |
 | `guarded` | 同一个事务，并且先确认批次还没完成 | |
 
-先猜一猜，再往下看。
+先猜一猜，再往下看。也可以在[互动页](../docs/play.html)里自己当调度员，试着把数据弄重复。
+
+## TLA+ 是什么
+
+用下棋来比喻：
+
+- **棋盘**：系统此刻的状态，比如“B1 被领走了，数据写了 0 次”。
+- **走法**：允许发生的动作，比如领取、写入、崩溃。
+- **规则**：绝不能出现的局面，比如“同一批数据写了两次”。
+
+你写下棋盘、走法和规则，TLC 这个工具就把**所有可能的棋局**都下一遍，看有没有哪一局走到了不该出现的局面。
+
+它检查的是你对系统的描述，不是系统本身。这一点第 5 课会专门处理。
 
 ## 看一看
 
-[`spec/BatchLoad.tla`](../spec/BatchLoad.tla) 就是这个场景的模型。不用全看懂，先会读三样东西：
-
-- **状态**：`status` 是批次状态，`copies` 是这批数据被写入了几次。
-- **动作**：`Claim`、`NaiveWrite`、`Crash` 等。带撇号的 `copies'` 表示动作**之后**的值。
-- **规则**：`NoDuplicates` 说的是“任何时候，任何批次最多写入一次”。
-
-TLC 这个工具会从初始状态出发，把所有动作按所有顺序都走一遍，每到一个状态就检查规则。
+模型在 [`spec/BatchLoad.tla`](../spec/BatchLoad.tla)，约 120 行。第一次看不用全懂，把[逐行讲解](../docs/read-tla.md)放在旁边对照。
 
 ```bash
 python tools/tla.py naive
 python tools/tla.py atomic
 python tools/tla.py guarded
 ```
+
+输出是一局棋的完整记录，每步只显示变化的部分。比如 `naive`：
+
+```text
+1. Claim          w1 领取 b1
+2. NaiveWrite     copies = 1，数据写进去了
+3. Crash          还没标记完成就崩了
+4. Claim          w1 重启，租约已到期，又领到 b1
+5. NaiveWrite     copies = 2，重复了
+```
+
+（上面的中文说明是我加的，工具输出的是变量的值。）
 
 ## 三个结果
 
@@ -74,33 +92,29 @@ UPDATE batch_control SET state = 'done' WHERE batch_id = ? AND state = 'claimed'
 
 更新到 0 行，说明别人已经做完了，这次就什么都不写。
 
-## 弄坏它
+## 随机测试不行吗
 
-```bash
-python tools/try_bug.py 3
-```
+行，但靠运气。`tests/test_schedules.py` 随机安排两个 worker 的先后顺序。拿有问题的 `atomic` 做实验，每次最多试这么多组随机顺序，各重复 40 次：
 
-这个 bug 删掉了 `AND state = 'claimed'`。留意两件事：
+| 每次尝试的组数 | 40 次里有几次找到 bug |
+|---|---|
+| 20 | 9 |
+| 50 | 19 |
+| 100 | 19 |
+| 200 | 35 |
+| 500 | 36 |
 
-1. 普通测试和对账全绿。只有 `tests/test_tla_replay.py` 报错，它把 TLC 找到的坏顺序在真代码上重演了一遍。
-2. **TLA+ 那三行也是绿的。** TLC 检查的是模型，它根本没读你的 Python。
+TLC 每次都找到，因为它不靠运气，而是全部走一遍。
 
-所以完整的用法是：
-
-```mermaid
-flowchart LR
-    A[写模型] --> B[TLC 找到坏顺序] --> C[改设计] --> D[写代码] --> E[把坏顺序写成测试]
-```
-
-最后一步最容易漏掉，但只有它把模型和代码连在一起。
+反过来，随机测试跑的是**真代码**，TLC 跑的是**模型**。所以两个都要。
 
 ## 练习
 
-1. 把 `spec/atomic.cfg` 里的 `MaxStalls` 改成 0，再运行 `atomic`。结果变了吗？说明什么？
+1. 把 `spec/cfg/atomic.cfg` 里的 `MaxStalls` 改成 0，再运行 `atomic`。结果变了吗？说明什么？
 2. 把 `BatchLoad.tla` 里 `GuardedCommit` 的 `IF status[holding[w]] = "claimed"` 改成 `IF TRUE`，再运行 `guarded`。
 3. 给 `invoice` 表加上 `UNIQUE (batch_id, legacy_id)`，还需要 `guarded` 吗？
 
-做完用 `git checkout spec sql` 还原。
+改完后工具会标出 `<-- NOT EXPECTED`，意思是结果和原来预期的不同，这正是你要看的。做完用 `git restore spec` 还原。
 
 <details><summary>答案</summary>
 

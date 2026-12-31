@@ -20,6 +20,11 @@ CREATE TABLE control_total (
     amount_cents INTEGER NOT NULL
 );
 
+CREATE TABLE control_account (
+    account_no TEXT PRIMARY KEY,
+    amount_cents INTEGER NOT NULL
+);
+
 CREATE TABLE invoice (
     invoice_id INTEGER PRIMARY KEY,
     batch_id TEXT NOT NULL,
@@ -33,6 +38,7 @@ CREATE TABLE invoice (
 CREATE TABLE rejected_invoice (
     batch_id TEXT NOT NULL,
     legacy_id TEXT NOT NULL,
+    account_no TEXT NOT NULL,
     reason TEXT NOT NULL,
     amount_cents INTEGER
 );

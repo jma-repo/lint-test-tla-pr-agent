@@ -1,0 +1,14 @@
+# These files decide what counts as correct. With branch protection switched on
+# (docs/branch-protection.md), GitHub will not merge a change to them without this review.
+/.claude/                        @jma-repo
+/.github/                        @jma-repo
+/.sqlfluff                       @jma-repo
+/CLAUDE.md                       @jma-repo
+/data/control_*.csv              @jma-repo
+/pyproject.toml                  @jma-repo
+/requirements-dev.txt            @jma-repo
+/spec/                           @jma-repo
+/sql/reconcile*.sql              @jma-repo
+/src/conversion/pipeline.py      @jma-repo
+/tests/                          @jma-repo
+/tools/                          @jma-repo

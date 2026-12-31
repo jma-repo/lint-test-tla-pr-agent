@@ -1,8 +1,8 @@
 diff --git a/src/conversion/loader.py b/src/conversion/loader.py
-index 6084f0e..fed50e2 100644
+index e0b44ad..2818bc0 100644
 --- a/src/conversion/loader.py
 +++ b/src/conversion/loader.py
-@@ -75,7 +75,7 @@ def commit_batch(conn: sqlite3.Connection, batch_id: str) -> bool:
+@@ -81,7 +81,7 @@ def commit_batch(conn: sqlite3.Connection, batch_id: str) -> bool:
      conn.execute("BEGIN IMMEDIATE")
      try:
          won = conn.execute(

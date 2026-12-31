@@ -13,6 +13,7 @@ import json
 import os
 import subprocess
 import sys
+from functools import partial
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,18 +29,20 @@ COMMANDS = [
     ("lint", "sqlfluff", [PY, "-m", "sqlfluff", "lint", "sql"]),
     ("test", "pytest", [PY, "-m", "pytest", "-q"]),
     ("data", "reconciliation", [PY, "-m", "conversion"]),
+    ("model", "code follows the model", [PY, "tools/conformance.py"]),
 ]
-MODELS = [("naive", "duplicates"), ("atomic", "duplicates"), ("guarded", "safe")]
 PROTECTED = (
     ".claude/",
     ".github/",
     ".sqlfluff",
     "CLAUDE.md",
+    "data/control_accounts.csv",
     "data/control_totals.csv",
     "pyproject.toml",
     "requirements-dev.txt",
     "spec/",
     "sql/reconcile.sql",
+    "sql/reconcile_accounts.sql",
     "src/conversion/pipeline.py",
     "tests/",
     "tools/",
@@ -53,19 +56,16 @@ def run_command(layer: str, name: str, command: list[str]) -> dict:
     return {"layer": layer, "name": name, "ok": done.returncode == 0, "output": output}
 
 
-def run_model(mode: str, expected: str) -> dict:
-    """The broken modes must be caught. If they are not, the model has gone blind."""
+def run_model(name: str) -> dict:
+    """The broken designs must be caught. If they are not, the model has gone blind."""
+    rule = tla.MODELS[name][1]
     try:
-        actual, output = tla.check(mode)
+        result = tla.check(name)
+        ok, output = result.broken == rule, result.summary()
     except (OSError, RuntimeError) as error:
-        actual, output = "error", f"{error}\nTLC needs Java 11 or newer and one download."
-    detail = output if actual == "error" else tla.summary(output)
-    return {
-        "layer": "tla",
-        "name": f"{mode} must be {expected}",
-        "ok": actual == expected,
-        "output": f"{actual}: {detail}",
-    }
+        ok, output = False, f"{error}\nTLC needs Java 11 or newer and one download."
+    goal = f"must break {rule}" if rule else "must hold"
+    return {"layer": "model", "name": f"{name} {goal}", "ok": ok, "output": output}
 
 
 def protected_changes(base: str) -> list[str]:
@@ -105,12 +105,12 @@ def main() -> int:
 
     touched = protected_changes(args.base) if args.base else []
     checks = []
-    for layer, name, command in COMMANDS:
-        checks.append(run_command(layer, name, command))
-        print(f"{'ok  ' if checks[-1]['ok'] else 'FAIL'} {layer:5} {name}", flush=True)
-    for mode, expected in MODELS:
-        checks.append(run_model(mode, expected))
-        print(f"{'ok  ' if checks[-1]['ok'] else 'FAIL'} tla   {checks[-1]['name']}", flush=True)
+    jobs = [partial(run_command, *command) for command in COMMANDS]
+    jobs += [partial(run_model, name) for name in tla.MODELS]
+    for job in jobs:
+        check = job()
+        checks.append(check)
+        print(f"{'ok  ' if check['ok'] else 'FAIL'} {check['layer']:5} {check['name']}", flush=True)
 
     verdict = decide(checks, touched)
     evidence = ROOT / "evidence"
