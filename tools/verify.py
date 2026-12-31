@@ -74,8 +74,9 @@ def protected_changes(base: str) -> list[str]:
         cwd=ROOT,
         capture_output=True,
         text=True,
-        check=True,
     )
+    if done.returncode != 0:
+        sys.exit(f"Cannot compare with {base}. Try: git fetch origin\n{done.stderr.strip()}")
     return [path for path in done.stdout.splitlines() if path.startswith(PROTECTED)]
 
 

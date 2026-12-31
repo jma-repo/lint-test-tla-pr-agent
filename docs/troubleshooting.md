@@ -7,6 +7,7 @@
 | `No module named ruff`（或 pytest、sqlfluff） | 虚拟环境没激活。重新运行 `source .venv/bin/activate`，提示符前面应该有 `(.venv)` |
 | `No module named conversion` | 从 repo 根目录运行，并加上 `PYTHONPATH=src`。用 `pytest` 和 `verify.py` 时不需要 |
 | Windows 上激活报“禁止运行脚本” | 在 PowerShell 里运行 `Set-ExecutionPolicy -Scope Process RemoteSigned`，只影响当前窗口 |
+| `Cannot compare with origin/main` | 本地没有 `origin/main` 的最新记录。运行 `git fetch origin` 再试 |
 | `git apply` 说 patch 不适用 | 你已经改过那个文件。先 `git stash`，或者用 `try_bug.py`，它在副本里操作 |
 | `python` 找不到 | macOS 和 Linux 上建虚拟环境时用 `python3`，激活以后 `python` 就有了 |
 | `mutate.py` 说测试本来就是红的 | 先让 `pytest` 变绿 |
